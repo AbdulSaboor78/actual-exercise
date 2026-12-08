@@ -103,6 +103,7 @@ export function ReviewUncategorizedModal({
     Record<TransactionEntity['id'], CategoryEntity['id'] | null>
   >({});
   const [isSaving, setIsSaving] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
 
   function categoryFor(id: TransactionEntity['id']) {
     return id in picks ? picks[id] : (suggestions?.[id]?.category ?? null);
@@ -117,8 +118,13 @@ export function ReviewUncategorizedModal({
   async function acceptAll(close: () => void) {
     const { update, applied } = buildAcceptAll(reviewed);
     setIsSaving(true);
+    setHasFailed(false);
     try {
       await send('transactions-batch-update', update);
+    } catch {
+      // Nothing was applied: keep the picks so the user can try again
+      setHasFailed(true);
+      return;
     } finally {
       setIsSaving(false);
     }
@@ -222,6 +228,16 @@ export function ReviewUncategorizedModal({
                 </tbody>
               </table>
             </View>
+          )}
+          {hasFailed && (
+            <Text
+              role="alert"
+              style={{ color: theme.errorText, marginTop: spacing.sm }}
+            >
+              <Trans>
+                Couldn't categorize the transactions. Please try again.
+              </Trans>
+            </Text>
           )}
           <ModalButtons>
             <Button
