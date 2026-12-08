@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { send } from '@actual-app/core/platform/client/connection';
 import { currentDay } from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
-import type { TransactionEntity } from '@actual-app/core/types/models';
 
 import { useLocalPref } from '#hooks/useLocalPref';
 import { aqlQuery } from '#queries/aqlQuery';
@@ -87,13 +86,9 @@ async function undoAcceptAll(applied: readonly AppliedCategorization[]) {
       .options({ splits: 'all' }),
   );
 
-  const update = buildUndoAcceptAll(applied, current);
-  if (update.updated.length > 0) {
-    await send('transactions-batch-update', {
-      ...update,
-      // The server clears a category given null, but `TransactionEntity`
-      // types `category` as optional rather than nullable.
-      updated: update.updated as Partial<TransactionEntity>[],
-    });
+  const { updated } = buildUndoAcceptAll(applied, current);
+  if (updated.length > 0) {
+    // Its own handler, so an open account page shows the reverted rows
+    await send('transactions-revert-categories', { updated });
   }
 }

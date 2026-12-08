@@ -501,6 +501,17 @@ test.describe('Welcome back panel', () => {
       expect(await page.evaluate(() => window.$send('rules-get'))).toEqual(
         rulesBeforeUndo,
       );
+      // The open account shows the reverted rows without a reload
+      await expect(categoryCell('City Power')).toHaveText('Categorize');
+      await expect(
+        accountPage.transactionTableRow
+          .filter({ hasText: DEBITS.Kroger })
+          .getByTestId('category'),
+      ).toHaveText('Categorize');
+      await expect(shopCategory).toHaveText('General');
+      await page.screenshot({
+        path: test.info().outputPath('07-account-after-undo.png'),
+      });
 
       // The reverted transactions are back on the uncategorized page
       const badge = page.getByRole('button', {

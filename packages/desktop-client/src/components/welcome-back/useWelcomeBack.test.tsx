@@ -101,10 +101,9 @@ describe('useWelcomeBack', () => {
       const sentBatches: unknown[] = [];
       initServer({
         query: async () => ({ data: current, dependencies: ['transactions'] }),
-        'transactions-batch-update': async args => {
+        'transactions-revert-categories': async args => {
           sentBatches.push(args);
           await batchUpdate();
-          return { added: [], updated: [], deleted: [], errors: [] };
         },
       });
       return { sentBatches };
@@ -129,10 +128,7 @@ describe('useWelcomeBack', () => {
       await act(() => result.current.undoAcceptedBatch());
 
       expect(sentBatches).toEqual([
-        {
-          updated: [{ id: 'groceries', category: null }],
-          learnCategories: false,
-        },
+        { updated: [{ id: 'groceries', category: null }] },
       ]);
       expect(result.current.acceptedBatch).toBeNull();
     });

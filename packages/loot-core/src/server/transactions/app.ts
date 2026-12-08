@@ -16,6 +16,7 @@ import { exportQueryToCSV, exportToCSV } from './export/export-to-csv';
 import { parseFile } from './import/parse-file';
 import type { ParseFileOptions } from './import/parse-file';
 import { mergeTransactions } from './merge';
+import { revertCategories } from './revert-categories';
 import { suggestCategories } from './suggest-categories';
 
 import { batchUpdateTransactions } from '.';
@@ -31,6 +32,7 @@ export type TransactionHandlers = {
   'transactions-export-query': typeof exportTransactionsQuery;
   'transactions-merge': typeof mergeTransactions;
   'transactions-suggest-categories': typeof suggestCategories;
+  'transactions-revert-categories': typeof revertCategories;
   'get-earliest-transaction': typeof getEarliestTransaction;
   'get-latest-transaction': typeof getLatestTransaction;
 };
@@ -161,6 +163,10 @@ app.method(
 app.method('transactions-merge', mutator(undoable(mergeTransactions)));
 // Read-only, so not a mutator
 app.method('transactions-suggest-categories', suggestCategories);
+app.method(
+  'transactions-revert-categories',
+  mutator(undoable(revertCategories)),
+);
 
 app.method('transaction-add', mutator(addTransaction));
 app.method('transaction-update', mutator(updateTransaction));
