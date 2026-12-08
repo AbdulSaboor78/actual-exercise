@@ -231,6 +231,48 @@ test.describe('Welcome back panel', () => {
         path: test.info().outputPath('04-budget-this-month.png'),
       });
     });
+
+    test('keeps the page usable with many overspent categories', async () => {
+      await setLastSeen(page, SEVEN_DAYS_AGO);
+      await reopenBudget(page);
+
+      // Overspend every expense category this month
+      await page.evaluate(async () => {
+        const accounts = await window.$send('accounts-get');
+        const account = accounts.find(a => !a.offbudget && !a.closed);
+        const { list } = await window.$send('get-categories');
+        await window.$send('transactions-batch-update', {
+          added: list
+            .filter(category => !category.is_income)
+            .map(category => ({
+              id: `overspend-${category.id}`,
+              account: account?.id ?? '',
+              date: '2017-01-05',
+              amount: -500000,
+              category: category.id,
+            })),
+        });
+      });
+
+      const panel = welcomeBackPanel(page);
+      const rows = overspentSection(page).getByRole('button');
+      await expect.poll(() => rows.count()).toBeGreaterThan(8);
+
+      // The panel takes at most half the screen, so the page stays usable
+      const viewport = page.viewportSize();
+      const panelBox = await panel.boundingBox();
+      expect(panelBox?.height).toBeLessThanOrEqual((viewport?.height ?? 0) / 2);
+      await expect(page.getByTestId('budget-table')).toBeInViewport({
+        ratio: 0.5,
+      });
+
+      // Every overspent category can still be reached by scrolling
+      await rows.last().scrollIntoViewIfNeeded();
+      await expect(rows.last()).toBeInViewport();
+      await page.screenshot({
+        path: test.info().outputPath('04-many-overspent.png'),
+      });
+    });
   });
 });
 

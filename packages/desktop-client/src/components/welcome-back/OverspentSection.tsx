@@ -14,6 +14,9 @@ import { useLocalPref } from '#hooks/useLocalPref';
 import { useNavigate } from '#hooks/useNavigate';
 import { useOverspentCategories } from '#hooks/useOverspentCategories';
 
+// About five rows; more scroll within the list.
+const OVERSPENT_LIST_MAX_HEIGHT = 140;
+
 /**
  * The Welcome back panel's list of categories overspent this month, using the
  * app's existing definition of overspent (no income or rollover categories).
@@ -45,13 +48,28 @@ export function OverspentSection() {
           <Trans>All caught up: nothing is overspent this month.</Trans>
         </Text>
       ) : (
-        <View style={{ alignItems: 'flex-start' }}>
+        // A long list scrolls inside the panel, so it never pushes the page
+        // off screen.
+        <View
+          style={{
+            alignItems: 'flex-start',
+            maxHeight: OVERSPENT_LIST_MAX_HEIGHT,
+            overflowY: 'auto',
+            // Room for the rows' focus ring beside the scroll area's edges
+            paddingInline: spacing.xxs,
+            marginInline: -spacing.xxs,
+          }}
+        >
           {categories.map(category => (
             <Button
               key={category.id}
               variant="bare"
               onPress={openBudget}
-              style={{ gap: spacing.md, justifyContent: 'flex-start' }}
+              style={{
+                flexShrink: 0,
+                gap: spacing.md,
+                justifyContent: 'flex-start',
+              }}
             >
               <Text data-testid="category-name">{category.name}</Text>
               <FinancialText
