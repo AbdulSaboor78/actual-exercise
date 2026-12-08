@@ -91,4 +91,35 @@ describe('UncategorizedSection', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('keeps keyboard focus in the section after Undo, ahead of Review', async () => {
+    initServer({
+      'get-cell': async () => ({ name: 'uncategorized-count', value: 2 }),
+    });
+    function Section({ categorizedCount }: { categorizedCount?: number }) {
+      return (
+        <TestProviders>
+          <SpreadsheetProvider>
+            <UncategorizedSection
+              categorizedCount={categorizedCount}
+              onUndo={() => Promise.resolve()}
+              onReview={vi.fn()}
+            />
+          </SpreadsheetProvider>
+        </TestProviders>
+      );
+    }
+    const { rerender } = render(<Section categorizedCount={2} />);
+    await userEvent.click(await undoButton());
+    // The panel forgets the reverted batch, so the line and Undo go away
+    rerender(<Section />);
+
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(document.body).not.toHaveFocus();
+    expect(document.activeElement).toHaveTextContent(
+      '2 transactions need a category',
+    );
+    await userEvent.tab();
+    expect(screen.getByRole('button', { name: 'Review' })).toHaveFocus();
+  });
 });

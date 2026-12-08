@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -33,6 +33,7 @@ export function UncategorizedSection({
   const count: number | null = useSheetValue(bindings.uncategorizedCount());
   const [isUndoing, setIsUndoing] = useState(false);
   const [hasUndoFailed, setHasUndoFailed] = useState(false);
+  const sectionRef = useRef<HTMLDivElement>(null);
 
   if (count === null) {
     return null;
@@ -43,6 +44,9 @@ export function UncategorizedSection({
     setHasUndoFailed(false);
     try {
       await onUndo();
+      // Undo goes away once the batch is reverted. Keep focus here rather
+      // than losing it to the page, so the next Tab reaches Review.
+      sectionRef.current?.focus();
     } catch {
       setHasUndoFailed(true);
     } finally {
@@ -51,7 +55,11 @@ export function UncategorizedSection({
   }
 
   return (
-    <View style={{ gap: spacing.xs }}>
+    <View
+      ref={sectionRef}
+      tabIndex={-1}
+      style={{ gap: spacing.xs, outline: 'none' }}
+    >
       {count <= 0 ? (
         <Text style={{ color: theme.pageTextLight }}>
           <Trans>All caught up: no transactions need a category.</Trans>
