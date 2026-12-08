@@ -13,14 +13,24 @@ vi.mock(
   () => import('#mocks/connection'),
 );
 
-function renderSection(onUndo: () => Promise<void>) {
+function renderSection(
+  onUndo: () => Promise<void>,
+  { uncategorized = 0 }: { uncategorized?: number } = {},
+) {
   initServer({
-    'get-cell': async () => ({ name: 'uncategorized-count', value: 0 }),
+    'get-cell': async () => ({
+      name: 'uncategorized-count',
+      value: uncategorized,
+    }),
   });
   render(
     <TestProviders>
       <SpreadsheetProvider>
-        <UncategorizedSection categorizedCount={2} onUndo={onUndo} />
+        <UncategorizedSection
+          categorizedCount={2}
+          onUndo={onUndo}
+          onReview={vi.fn()}
+        />
       </SpreadsheetProvider>
     </TestProviders>,
   );
@@ -69,5 +79,16 @@ describe('UncategorizedSection', () => {
       "Couldn't undo. Please try again.",
     );
     await waitFor(async () => expect(await undoButton()).toBeEnabled());
+  });
+
+  it('clears the Undo error when a new review starts', async () => {
+    const onUndo = vi.fn(() => Promise.reject(new Error('database is locked')));
+    renderSection(onUndo, { uncategorized: 1 });
+    await userEvent.click(await undoButton());
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

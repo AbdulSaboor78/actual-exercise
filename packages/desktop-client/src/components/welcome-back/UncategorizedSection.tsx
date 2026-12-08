@@ -71,7 +71,15 @@ export function UncategorizedSection({
               defaultValue_other: '{{count}} transactions need a category',
             })}
           </Text>
-          <Button isDisabled={!onReview} onPress={onReview}>
+          <Button
+            isDisabled={!onReview}
+            onPress={() => {
+              // A new review starts a new batch, so the old Undo error no
+              // longer applies
+              setHasUndoFailed(false);
+              onReview?.();
+            }}
+          >
             <Trans>Review</Trans>
           </Button>
         </View>
