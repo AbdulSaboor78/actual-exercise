@@ -10,6 +10,8 @@ import { View } from '@actual-app/components/view';
 
 import { TITLEBAR_HEIGHT } from '#components/Titlebar';
 
+import { UncategorizedSection } from './UncategorizedSection';
+
 type WelcomeBackPanelProps = {
   daysAway: number;
   onDismiss: () => void;
@@ -62,7 +64,7 @@ export function WelcomeBackPanel({
         </Button>
       </View>
 
-      {/* Slice 03: the uncategorized transactions section goes here. */}
+      <UncategorizedSection />
       {/* Slice 04: the "Overspent this month" section goes here. */}
     </section>
   );

@@ -101,4 +101,74 @@ test.describe('Welcome back panel', () => {
     await reopenBudget(page);
     await expect(panel).toHaveCount(0);
   });
+
+  test.describe('uncategorized section', () => {
+    test('shows all caught up when nothing needs a category', async () => {
+      await setLastSeen(page, SEVEN_DAYS_AGO);
+      await reopenBudget(page);
+
+      const panel = welcomeBackPanel(page);
+      await expect(panel).toContainText('All caught up');
+      await expect(panel.getByRole('button', { name: 'Review' })).toHaveCount(
+        0,
+      );
+      await page.screenshot({
+        path: test.info().outputPath('03-all-caught-up.png'),
+      });
+    });
+
+    test('counts what the badge and the uncategorized page count, live', async () => {
+      await setLastSeen(page, SEVEN_DAYS_AGO);
+      await reopenBudget(page);
+      const panel = welcomeBackPanel(page);
+      await expect(panel).toBeVisible();
+
+      const accountPage = await new Navigation(page).goToAccountPage(
+        'Bank of America',
+      );
+      // Counted: no category
+      await accountPage.createSingleTransaction({
+        payee: 'Kroger',
+        debit: '10.00',
+      });
+      // Counted: a transfer to an off-budget account still needs a category
+      await accountPage.createSingleTransaction({
+        payee: 'Vanguard 401k',
+        debit: '20.00',
+      });
+      // Not counted: a transfer between on-budget accounts has no category
+      // by design
+      await accountPage.createSingleTransaction({
+        payee: 'Ally Savings',
+        debit: '30.00',
+      });
+
+      await expect(panel).toContainText('2 transactions need a category');
+      await expect(panel.getByRole('button', { name: 'Review' })).toBeVisible();
+      const badge = page.getByRole('button', {
+        name: /uncategorized transactions/,
+      });
+      await expect(badge).toHaveText('2 uncategorized transactions');
+      await page.screenshot({
+        path: test.info().outputPath('03-count.png'),
+      });
+
+      await badge.click();
+      await expect(page).toHaveURL(/\/categories\/uncategorized$/);
+      const rows = page.getByTestId('transaction-table').getByTestId('row');
+      await expect(rows).toHaveCount(2);
+
+      // Categorizing one elsewhere in the app lowers the count, no reload
+      const categoryCell = rows.first().getByTestId('category');
+      await categoryCell.click();
+      await categoryCell.getByRole('textbox').pressSequentially('Food');
+      await page.keyboard.press('Tab');
+
+      await expect(panel).toContainText('1 transaction needs a category');
+      await expect(badge).toHaveText('1 uncategorized transactions');
+      await page.screenshot({
+        path: test.info().outputPath('03-count-after-categorizing.png'),
+      });
+    });
+  });
 });
