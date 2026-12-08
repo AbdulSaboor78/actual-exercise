@@ -180,51 +180,57 @@ export function ReviewUncategorizedModal({
                   </tr>
                 </thead>
                 <tbody>
-                  {(rows ?? []).map(row => (
-                    <tr key={row.id}>
-                      <td style={{ ...cellStyle, whiteSpace: 'nowrap' }}>
-                        {formatDate(parseISO(row.date), dateFormat)}
-                      </td>
-                      <td style={cellStyle}>{row.accountName}</td>
-                      <td style={cellStyle}>
-                        <View>
-                          <Text>
-                            {row.transferAccountName || row.payeeName}
-                          </Text>
-                          {row.isChild && (
-                            <Text
-                              style={{
-                                ...styles.verySmallText,
-                                color: theme.pageTextSubdued,
-                              }}
-                            >
-                              <Trans>Part of a split</Trans>
-                            </Text>
-                          )}
-                        </View>
-                      </td>
-                      <td style={{ ...cellStyle, textAlign: 'right' }}>
-                        <FinancialText>
-                          {format(row.amount, 'financial')}
-                        </FinancialText>
-                      </td>
-                      <td style={cellStyle}>
-                        <CategoryAutocomplete
-                          value={categoryFor(row.id)}
-                          inputProps={{
-                            'aria-label': t('Category'),
-                            placeholder: t('Select category...'),
-                          }}
-                          onSelect={(category: string | null) =>
-                            setPicks(current => ({
-                              ...current,
-                              [row.id]: category || null,
-                            }))
-                          }
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                  {(rows ?? []).map(row => {
+                    const date = formatDate(parseISO(row.date), dateFormat);
+                    const payee = row.transferAccountName || row.payeeName;
+                    const amount = format(row.amount, 'financial');
+                    return (
+                      <tr key={row.id}>
+                        <td style={{ ...cellStyle, whiteSpace: 'nowrap' }}>
+                          {date}
+                        </td>
+                        <td style={cellStyle}>{row.accountName}</td>
+                        <td style={cellStyle}>
+                          <View>
+                            <Text>{payee}</Text>
+                            {row.isChild && (
+                              <Text
+                                style={{
+                                  ...styles.verySmallText,
+                                  color: theme.pageTextSubdued,
+                                }}
+                              >
+                                <Trans>Part of a split</Trans>
+                              </Text>
+                            )}
+                          </View>
+                        </td>
+                        <td style={{ ...cellStyle, textAlign: 'right' }}>
+                          <FinancialText>{amount}</FinancialText>
+                        </td>
+                        <td style={cellStyle}>
+                          <CategoryAutocomplete
+                            value={categoryFor(row.id)}
+                            inputProps={{
+                              // Names the picker after its row, so screen
+                              // readers can tell the pickers apart
+                              'aria-label': t(
+                                'Category for {{payee}}, {{date}}, {{amount}}',
+                                { payee: payee || t('No payee'), date, amount },
+                              ),
+                              placeholder: t('Select category...'),
+                            }}
+                            onSelect={(category: string | null) =>
+                              setPicks(current => ({
+                                ...current,
+                                [row.id]: category || null,
+                              }))
+                            }
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </View>

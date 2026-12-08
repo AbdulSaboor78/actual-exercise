@@ -100,6 +100,21 @@ function acceptAllButton() {
 }
 
 describe('ReviewUncategorizedModal', () => {
+  it('names each picker after its transaction', async () => {
+    renderModal({ rows: () => [kroger, homeDepot] });
+
+    expect(
+      await screen.findByRole('textbox', {
+        name: 'Category for Kroger, 01/01/2017, -10.00',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('textbox', {
+        name: 'Category for Home Depot, 01/01/2017, -25.00',
+      }),
+    ).toBeInTheDocument();
+  });
+
   it('shows an error, keeps the picks and remembers nothing when Accept all fails', async () => {
     const { onAccepted } = renderModal({
       rows: () => [kroger],
