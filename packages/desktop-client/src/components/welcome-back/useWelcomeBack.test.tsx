@@ -61,4 +61,19 @@ describe('useWelcomeBack', () => {
 
     expect(result.current.isVisible).toBe(false);
   });
+
+  it('remembers the batch Accept all applied until dismiss', () => {
+    localStorage.setItem(LAST_SEEN_KEY, JSON.stringify('2016-12-25'));
+    const { result } = renderWelcomeBack();
+    expect(result.current.acceptedBatch).toBeNull();
+
+    const batch = [
+      { id: 'groceries', category: 'food', previousCategory: null },
+    ];
+    act(() => result.current.rememberAcceptedBatch(batch));
+    expect(result.current.acceptedBatch).toEqual(batch);
+
+    act(() => result.current.dismiss());
+    expect(result.current.acceptedBatch).toBeNull();
+  });
 });

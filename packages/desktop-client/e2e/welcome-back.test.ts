@@ -179,6 +179,92 @@ test.describe('Welcome back panel', () => {
     });
   });
 
+  test.describe('review', () => {
+    test('Accept all categorizes the picked rows and creates no rule', async () => {
+      await setLastSeen(page, SEVEN_DAYS_AGO);
+      await reopenBudget(page);
+      const panel = welcomeBackPanel(page);
+      await expect(panel).toBeVisible();
+
+      const accountPage = await new Navigation(page).goToAccountPage(
+        'Bank of America',
+      );
+      await accountPage.createSingleTransaction({
+        payee: 'Kroger',
+        debit: '10.00',
+      });
+      // Only the uncategorized line of a split needs a category
+      await accountPage.createSplitTransaction([
+        { payee: 'Home Depot', debit: '40.00' },
+        { debit: '15.00', category: 'Food' },
+        { debit: '25.00' },
+      ]);
+      await expect(panel).toContainText('2 transactions need a category');
+      const rulesBefore = await page.evaluate(() => window.$send('rules-get'));
+
+      await panel.getByRole('button', { name: 'Review' }).click();
+      const dialog = page.getByRole('dialog', {
+        name: 'Review uncategorized transactions',
+      });
+      await expect(dialog).toBeVisible();
+      const rows = dialog.getByRole('row').filter({
+        has: page.getByRole('textbox', { name: 'Category' }),
+      });
+      await expect(rows).toHaveCount(2);
+
+      const groceries = rows.filter({ hasText: 'Kroger' });
+      await expect(groceries).toContainText('Bank of America');
+      await expect(groceries).toContainText('-10.00');
+      await expect(groceries).not.toContainText('Part of a split');
+      const splitLine = rows.filter({ hasText: 'Home Depot' });
+      await expect(splitLine).toContainText('-25.00');
+      await expect(splitLine).toContainText('Part of a split');
+      // Every picker starts empty
+      for (const row of await rows.all()) {
+        await expect(
+          row.getByRole('textbox', { name: 'Category' }),
+        ).toHaveValue('');
+      }
+
+      // Categorize one row, leave the split line empty
+      const picker = groceries.getByRole('textbox', { name: 'Category' });
+      await picker.click();
+      await picker.pressSequentially('Food');
+      await page.keyboard.press('Enter');
+      await expect(picker).toHaveValue('Food');
+      await page.screenshot({
+        path: test.info().outputPath('05-review.png'),
+      });
+
+      await dialog.getByRole('button', { name: 'Accept all' }).click();
+      await expect(dialog).toHaveCount(0);
+
+      await expect(panel).toContainText('1 transaction needs a category');
+      await expect(panel).toContainText('Categorized 1 transaction');
+      const badge = page.getByRole('button', {
+        name: /uncategorized transactions/,
+      });
+      await expect(badge).toHaveText('1 uncategorized transactions');
+      await page.screenshot({
+        path: test.info().outputPath('05-categorized.png'),
+      });
+
+      // The split line is the only one left on the uncategorized page
+      await badge.click();
+      await expect(page).toHaveURL(/\/categories\/uncategorized$/);
+      const pageRows = page.getByTestId('transaction-table').getByTestId('row');
+      await expect(
+        pageRows.getByTestId('category').filter({ hasText: 'Categorize' }),
+      ).toHaveCount(1);
+      await expect(pageRows.filter({ hasText: 'Kroger' })).toHaveCount(0);
+
+      // No rule was created or changed
+      expect(await page.evaluate(() => window.$send('rules-get'))).toEqual(
+        rulesBefore,
+      );
+    });
+  });
+
   test.describe('overspent section', () => {
     test('lists the budget page overspending and opens this month', async () => {
       await setLastSeen(page, SEVEN_DAYS_AGO);

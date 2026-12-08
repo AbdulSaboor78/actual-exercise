@@ -16,11 +16,16 @@ import { UncategorizedSection } from './UncategorizedSection';
 type WelcomeBackPanelProps = {
   daysAway: number;
   onDismiss: () => void;
+  onReview: () => void;
+  /** How many transactions the last "Accept all" categorized, if any. */
+  categorizedCount?: number;
 };
 
 export function WelcomeBackPanel({
   daysAway,
   onDismiss,
+  onReview,
+  categorizedCount,
 }: WelcomeBackPanelProps) {
   const headingId = useId();
   const count = daysAway;
@@ -65,7 +70,10 @@ export function WelcomeBackPanel({
         </Button>
       </View>
 
-      <UncategorizedSection />
+      <UncategorizedSection
+        onReview={onReview}
+        categorizedCount={categorizedCount}
+      />
       <OverspentSection />
     </section>
   );

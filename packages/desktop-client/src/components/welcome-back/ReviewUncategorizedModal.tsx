@@ -1,0 +1,245 @@
+import { useId, useState } from 'react';
+import type { CSSProperties } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+
+import { Button } from '@actual-app/components/button';
+import { styles } from '@actual-app/components/styles';
+import { Text } from '@actual-app/components/text';
+import { theme } from '@actual-app/components/theme';
+import { spacing } from '@actual-app/components/tokens';
+import { View } from '@actual-app/components/view';
+import { send } from '@actual-app/core/platform/client/connection';
+import type {
+  CategoryEntity,
+  TransactionEntity,
+} from '@actual-app/core/types/models';
+import { format as formatDate, parseISO } from 'date-fns';
+
+import { CategoryAutocomplete } from '#components/autocomplete/CategoryAutocomplete';
+import {
+  Modal,
+  ModalButtons,
+  ModalCloseButton,
+  ModalHeader,
+} from '#components/common/Modal';
+import { FinancialText } from '#components/FinancialText';
+import { useDateFormat } from '#hooks/useDateFormat';
+import { useFormat } from '#hooks/useFormat';
+import { useQuery } from '#hooks/useQuery';
+import type { Modal as ModalType } from '#modals/modalsSlice';
+import { uncategorizedTransactions } from '#queries';
+
+import { buildAcceptAll } from './acceptAll';
+
+/** A category suggested for a transaction, and where the suggestion came from. */
+export type CategorySuggestion = {
+  category: CategoryEntity['id'];
+  source: 'rule' | 'payee';
+};
+
+type ReviewUncategorizedModalProps = Extract<
+  ModalType,
+  { name: 'review-uncategorized' }
+>['options'];
+
+type UncategorizedRow = {
+  id: TransactionEntity['id'];
+  date: TransactionEntity['date'];
+  amount: TransactionEntity['amount'];
+  isChild: boolean;
+  accountName: string;
+  payeeName: string | null;
+  transferAccountName: string | null;
+};
+
+const cellStyle: CSSProperties = {
+  padding: `${spacing.xs}px ${spacing.sm}px`,
+  borderBottom: `1px solid ${theme.tableBorder}`,
+  textAlign: 'left',
+  verticalAlign: 'middle',
+};
+
+const headerCellStyle: CSSProperties = {
+  ...cellStyle,
+  position: 'sticky',
+  top: 0,
+  zIndex: 1,
+  fontWeight: 500,
+  backgroundColor: theme.tableHeaderBackground,
+  color: theme.tableHeaderText,
+};
+
+/**
+ * Lists every uncategorized transaction (the ones the uncategorized count
+ * counts, split lines included) with a category picker each. "Accept all"
+ * categorizes the rows that have a category in one batch, without learning
+ * rules, and reports what it applied.
+ */
+export function ReviewUncategorizedModal({
+  suggestions,
+  onAccepted,
+}: ReviewUncategorizedModalProps) {
+  const { t } = useTranslation();
+  const titleId = useId();
+  const format = useFormat();
+  const dateFormat = useDateFormat() || 'MM/dd/yyyy';
+  const { data: rows, isLoading } = useQuery<UncategorizedRow>(
+    () =>
+      uncategorizedTransactions()
+        .select([
+          'id',
+          'date',
+          'amount',
+          { isChild: 'is_child' },
+          { accountName: 'account.name' },
+          { payeeName: 'payee.name' },
+          { transferAccountName: 'payee.transfer_acct.name' },
+        ])
+        .orderBy([{ date: 'desc' }, { sort_order: 'desc' }]),
+    [],
+  );
+  // Categories the user picked or cleared, overriding any suggestion
+  const [picks, setPicks] = useState<
+    Record<TransactionEntity['id'], CategoryEntity['id'] | null>
+  >({});
+  const [isSaving, setIsSaving] = useState(false);
+
+  function categoryFor(id: TransactionEntity['id']) {
+    return id in picks ? picks[id] : (suggestions?.[id]?.category ?? null);
+  }
+
+  const reviewed = (rows ?? []).map(row => ({
+    id: row.id,
+    category: categoryFor(row.id),
+  }));
+  const hasCategory = reviewed.some(row => row.category !== null);
+
+  async function acceptAll(close: () => void) {
+    const { update, applied } = buildAcceptAll(reviewed);
+    setIsSaving(true);
+    try {
+      await send('transactions-batch-update', update);
+    } finally {
+      setIsSaving(false);
+    }
+    onAccepted(applied);
+    close();
+  }
+
+  return (
+    <Modal
+      name="review-uncategorized"
+      ariaLabelledBy={titleId}
+      isLoading={isLoading}
+      containerProps={{ style: { width: 'min(900px, 90vw)' } }}
+    >
+      {({ state }) => (
+        <>
+          <ModalHeader
+            title={
+              <span id={titleId}>
+                <Trans>Review uncategorized transactions</Trans>
+              </span>
+            }
+            rightContent={<ModalCloseButton onPress={() => state.close()} />}
+          />
+          {rows && rows.length === 0 ? (
+            <Text style={{ color: theme.pageTextLight }}>
+              <Trans>All caught up: no transactions need a category.</Trans>
+            </Text>
+          ) : (
+            // No cap: a long list scrolls inside the modal
+            <View style={{ maxHeight: '60vh', overflowY: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr>
+                    <th scope="col" style={headerCellStyle}>
+                      <Trans>Date</Trans>
+                    </th>
+                    <th scope="col" style={headerCellStyle}>
+                      <Trans>Account</Trans>
+                    </th>
+                    <th scope="col" style={headerCellStyle}>
+                      <Trans>Payee</Trans>
+                    </th>
+                    <th
+                      scope="col"
+                      style={{ ...headerCellStyle, textAlign: 'right' }}
+                    >
+                      <Trans>Amount</Trans>
+                    </th>
+                    <th scope="col" style={{ ...headerCellStyle, width: 240 }}>
+                      <Trans>Category</Trans>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(rows ?? []).map(row => (
+                    <tr key={row.id}>
+                      <td style={{ ...cellStyle, whiteSpace: 'nowrap' }}>
+                        {formatDate(parseISO(row.date), dateFormat)}
+                      </td>
+                      <td style={cellStyle}>{row.accountName}</td>
+                      <td style={cellStyle}>
+                        <View>
+                          <Text>
+                            {row.transferAccountName || row.payeeName}
+                          </Text>
+                          {row.isChild && (
+                            <Text
+                              style={{
+                                ...styles.verySmallText,
+                                color: theme.pageTextSubdued,
+                              }}
+                            >
+                              <Trans>Part of a split</Trans>
+                            </Text>
+                          )}
+                        </View>
+                      </td>
+                      <td style={{ ...cellStyle, textAlign: 'right' }}>
+                        <FinancialText>
+                          {format(row.amount, 'financial')}
+                        </FinancialText>
+                      </td>
+                      <td style={cellStyle}>
+                        <CategoryAutocomplete
+                          value={categoryFor(row.id)}
+                          inputProps={{
+                            'aria-label': t('Category'),
+                            placeholder: t('Select category...'),
+                          }}
+                          onSelect={(category: string | null) =>
+                            setPicks(current => ({
+                              ...current,
+                              [row.id]: category || null,
+                            }))
+                          }
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </View>
+          )}
+          <ModalButtons>
+            <Button
+              style={{ marginRight: spacing.md }}
+              onPress={() => state.close()}
+            >
+              <Trans>Cancel</Trans>
+            </Button>
+            <Button
+              variant="primary"
+              isDisabled={!hasCategory || isSaving}
+              onPress={() => void acceptAll(() => state.close())}
+            >
+              <Trans>Accept all</Trans>
+            </Button>
+          </ModalButtons>
+        </>
+      )}
+    </Modal>
+  );
+}

@@ -1,5 +1,8 @@
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 
+import { pushModal } from '#modals/modalsSlice';
+import { useDispatch } from '#redux';
+
 import { useWelcomeBack } from './useWelcomeBack';
 import { WelcomeBackPanel } from './WelcomeBackPanel';
 
@@ -9,10 +12,31 @@ import { WelcomeBackPanel } from './WelcomeBackPanel';
  */
 export function WelcomeBack() {
   const { isNarrowWidth } = useResponsive();
-  const { isVisible, daysAway, dismiss } = useWelcomeBack();
+  const dispatch = useDispatch();
+  const { isVisible, daysAway, dismiss, acceptedBatch, rememberAcceptedBatch } =
+    useWelcomeBack();
 
   if (!isVisible || isNarrowWidth) {
     return null;
   }
-  return <WelcomeBackPanel daysAway={daysAway} onDismiss={dismiss} />;
+
+  function openReview() {
+    dispatch(
+      pushModal({
+        modal: {
+          name: 'review-uncategorized',
+          options: { onAccepted: rememberAcceptedBatch },
+        },
+      }),
+    );
+  }
+
+  return (
+    <WelcomeBackPanel
+      daysAway={daysAway}
+      onDismiss={dismiss}
+      onReview={openReview}
+      categorizedCount={acceptedBatch?.length}
+    />
+  );
 }

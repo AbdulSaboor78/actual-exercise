@@ -4,12 +4,16 @@ import { currentDay } from '@actual-app/core/shared/months';
 
 import { useLocalPref } from '#hooks/useLocalPref';
 
+import type { AppliedCategorization } from './acceptAll';
 import { decideWelcomeBack } from './decideWelcomeBack';
 
 type WelcomeBackState = {
   isVisible: boolean;
   daysAway: number;
   dismiss: () => void;
+  /** What the last "Accept all" categorized, until the panel is dismissed. */
+  acceptedBatch: readonly AppliedCategorization[] | null;
+  rememberAcceptedBatch: (batch: readonly AppliedCategorization[]) => void;
 };
 
 /**
@@ -25,6 +29,9 @@ export function useWelcomeBack(): WelcomeBackState {
   // Read the stored value once, before it is overwritten below.
   const [decision] = useState(() => decideWelcomeBack(lastSeen, today));
   const [isDismissed, setIsDismissed] = useState(false);
+  const [acceptedBatch, setAcceptedBatch] = useState<
+    readonly AppliedCategorization[] | null
+  >(null);
   const hasRecordedVisit = useRef(false);
 
   useEffect(() => {
@@ -38,6 +45,11 @@ export function useWelcomeBack(): WelcomeBackState {
   return {
     isVisible: decision.show && !isDismissed,
     daysAway: decision.daysAway,
-    dismiss: () => setIsDismissed(true),
+    dismiss: () => {
+      setIsDismissed(true);
+      setAcceptedBatch(null);
+    },
+    acceptedBatch,
+    rememberAcceptedBatch: setAcceptedBatch,
   };
 }
