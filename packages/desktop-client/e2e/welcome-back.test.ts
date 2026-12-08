@@ -232,6 +232,34 @@ test.describe('Welcome back panel', () => {
       });
     });
 
+    test('never claims nothing is overspent while it is loading', async () => {
+      // Record whether the "All caught up" line ever renders, from the very
+      // first paint after the reload
+      await page.addInitScript(() => {
+        new MutationObserver(() => {
+          if (
+            document.body?.innerText.includes('nothing is overspent this month')
+          ) {
+            document.documentElement.dataset.sawAllCaughtUp = 'true';
+          }
+        }).observe(document, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+        });
+      });
+      await setLastSeen(page, SEVEN_DAYS_AGO);
+      await reopenBudget(page);
+
+      // The demo budget has Clothing overspent this month
+      await expect(
+        overspentSection(page).getByRole('button', { name: /Clothing/ }),
+      ).toBeVisible();
+      await expect(page.locator('html')).not.toHaveAttribute(
+        'data-saw-all-caught-up',
+      );
+    });
+
     test('keeps the page usable with many overspent categories', async () => {
       await setLastSeen(page, SEVEN_DAYS_AGO);
       await reopenBudget(page);

@@ -28,11 +28,19 @@ export function OverspentSection() {
   const navigate = useNavigate();
   const [, setStartMonth] = useLocalPref('budget.startMonth');
   const month = currentMonth();
-  const { categories, amountsByCategory } = useOverspentCategories({ month });
+  const { categories, amountsByCategory, isLoading } = useOverspentCategories({
+    month,
+  });
 
   function openBudget() {
     setStartMonth(month);
     void navigate('/budget');
+  }
+
+  // Until every balance is in, an empty list could wrongly say "All caught
+  // up", so show nothing yet.
+  if (isLoading) {
+    return null;
   }
 
   return (
