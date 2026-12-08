@@ -376,6 +376,185 @@ test.describe('Welcome back panel', () => {
     });
   });
 
+  test.describe('undo', () => {
+    // Odd amounts tell these apart from the demo budget's transactions.
+    // Kroger has a payee history in the demo; the other two payees are new.
+    const DEBITS = {
+      Kroger: '10.37',
+      'City Power': '80.21',
+      'Corner Shop': '3.19',
+    };
+
+    async function addUncategorized() {
+      const accountPage = await new Navigation(page).goToAccountPage(
+        'Bank of America',
+      );
+      for (const [payee, debit] of Object.entries(DEBITS)) {
+        await accountPage.createSingleTransaction({ payee, debit });
+      }
+      return accountPage;
+    }
+
+    // Picks every category by hand, so the result doesn't depend on the
+    // suggestions
+    async function acceptAll(picks: Record<string, string>) {
+      await welcomeBackPanel(page)
+        .getByRole('button', { name: 'Review' })
+        .click();
+      const dialog = page.getByRole('dialog', {
+        name: 'Review uncategorized transactions',
+      });
+      const rows = dialog.getByRole('row').filter({
+        has: page.getByRole('textbox', { name: 'Category' }),
+      });
+      await expect(rows).toHaveCount(Object.keys(picks).length);
+      // Wait for Kroger's suggestion, so it doesn't replace the pick
+      await expect(rows.getByText('from payee history')).toHaveCount(1);
+
+      for (const [payee, category] of Object.entries(picks)) {
+        const picker = rows
+          .filter({ hasText: payee })
+          .getByRole('textbox', { name: 'Category' });
+        await picker.click();
+        await picker.clear();
+        await picker.pressSequentially(category);
+        await page.keyboard.press('Enter');
+        await expect(picker).toHaveValue(category);
+      }
+      await dialog.getByRole('button', { name: 'Accept all' }).click();
+      await expect(dialog).toHaveCount(0);
+    }
+
+    async function categoriesByPayee() {
+      return page.evaluate(async () => {
+        const { data }: { data: Array<Record<string, string | null>> } =
+          await window.$query(
+            window
+              .$q('transactions')
+              .filter({
+                $or: [{ amount: -1037 }, { amount: -8021 }, { amount: -319 }],
+              })
+              .select(['payee.name', 'category.name']),
+          );
+        return Object.fromEntries(
+          data.map(row => [row['payee.name'], row['category.name']]),
+        );
+      });
+    }
+
+    test.beforeEach(async () => {
+      await setLastSeen(page, SEVEN_DAYS_AGO);
+      await reopenBudget(page);
+      await expect(welcomeBackPanel(page)).toBeVisible();
+    });
+
+    test('Undo reverts Accept all, but not a row re-categorized by hand since', async () => {
+      const panel = welcomeBackPanel(page);
+      const accountPage = await addUncategorized();
+      await expect(panel).toContainText('3 transactions need a category');
+
+      await acceptAll({
+        Kroger: 'Food',
+        'City Power': 'Power',
+        'Corner Shop': 'Food',
+      });
+      await expect(panel).toContainText('All caught up');
+      await expect(panel).toContainText('Categorized 3 transactions');
+      const undo = panel.getByRole('button', { name: 'Undo' });
+      await expect(undo).toBeVisible();
+      const categoryCell = (payee: string) =>
+        accountPage.transactionTableRow
+          .filter({ hasText: payee })
+          .getByTestId('category');
+      // The account refreshes when the review dialog closes
+      await expect(categoryCell('City Power')).toHaveText('Power');
+      await page.screenshot({
+        path: test.info().outputPath('07-categorized-undo.png'),
+      });
+
+      // Re-categorize one of them by hand in the account
+      const shopCategory = categoryCell('Corner Shop');
+      await shopCategory.click();
+      const shopInput = shopCategory.getByRole('textbox');
+      await shopInput.selectText();
+      await shopInput.pressSequentially('General');
+      await page.keyboard.press('Tab');
+      await expect(shopCategory).toHaveText('General');
+      await expect
+        .poll(categoriesByPayee)
+        .toMatchObject({ 'Corner Shop': 'General' });
+      const rulesBeforeUndo = await page.evaluate(() =>
+        window.$send('rules-get'),
+      );
+
+      await undo.click();
+
+      await expect(panel).toContainText('2 transactions need a category');
+      await expect(panel).not.toContainText('Categorized');
+      await expect(undo).toHaveCount(0);
+      expect(await categoriesByPayee()).toEqual({
+        Kroger: null,
+        'City Power': null,
+        'Corner Shop': 'General',
+      });
+      // Undo learns nothing
+      expect(await page.evaluate(() => window.$send('rules-get'))).toEqual(
+        rulesBeforeUndo,
+      );
+
+      // The reverted transactions are back on the uncategorized page
+      const badge = page.getByRole('button', {
+        name: /uncategorized transactions/,
+      });
+      await expect(badge).toHaveText('2 uncategorized transactions');
+      await badge.click();
+      await expect(page).toHaveURL(/\/categories\/uncategorized$/);
+      const pageRows = page.getByTestId('transaction-table').getByTestId('row');
+      await expect(pageRows).toHaveCount(2);
+      await expect(pageRows.filter({ hasText: 'Kroger' })).toHaveCount(1);
+      await expect(pageRows.filter({ hasText: 'City Power' })).toHaveCount(1);
+      await page.screenshot({
+        path: test.info().outputPath('07-after-undo.png'),
+      });
+    });
+
+    test('Cmd/Ctrl+Z right after Accept all reverts the whole batch', async () => {
+      const panel = welcomeBackPanel(page);
+      await addUncategorized();
+      await expect(panel).toContainText('3 transactions need a category');
+
+      await acceptAll({
+        Kroger: 'Food',
+        'City Power': 'Power',
+        'Corner Shop': 'Food',
+      });
+      await expect(panel).toContainText('All caught up');
+      expect(await categoriesByPayee()).toEqual({
+        Kroger: 'Food',
+        'City Power': 'Power',
+        'Corner Shop': 'Food',
+      });
+
+      // One press undoes the whole batch, because it is one undo step
+      await page.keyboard.press('ControlOrMeta+z');
+
+      await expect(panel).toContainText('3 transactions need a category');
+      await expect
+        .poll(categoriesByPayee)
+        .toEqual({ Kroger: null, 'City Power': null, 'Corner Shop': null });
+
+      // The panel's Undo then has nothing left to revert, and goes away
+      await panel.getByRole('button', { name: 'Undo' }).click();
+      await expect(panel).not.toContainText('Categorized');
+      await expect(panel).toContainText('3 transactions need a category');
+      expect(await categoriesByPayee()).toEqual({
+        Kroger: null,
+        'City Power': null,
+        'Corner Shop': null,
+      });
+    });
+  });
+
   test.describe('overspent section', () => {
     test('lists the budget page overspending and opens this month', async () => {
       await setLastSeen(page, SEVEN_DAYS_AGO);

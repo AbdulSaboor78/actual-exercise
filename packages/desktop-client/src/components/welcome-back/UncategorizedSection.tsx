@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -14,6 +15,8 @@ type UncategorizedSectionProps = {
   onReview?: () => void;
   /** How many transactions the last "Accept all" categorized, if any. */
   categorizedCount?: number;
+  /** Reverts the last "Accept all"; rejects if that fails. */
+  onUndo?: () => Promise<void>;
 };
 
 /**
@@ -24,12 +27,27 @@ type UncategorizedSectionProps = {
 export function UncategorizedSection({
   onReview,
   categorizedCount,
+  onUndo,
 }: UncategorizedSectionProps) {
   const { t } = useTranslation();
   const count: number | null = useSheetValue(bindings.uncategorizedCount());
+  const [isUndoing, setIsUndoing] = useState(false);
+  const [hasUndoFailed, setHasUndoFailed] = useState(false);
 
   if (count === null) {
     return null;
+  }
+
+  async function undo(onUndo: () => Promise<void>) {
+    setIsUndoing(true);
+    setHasUndoFailed(false);
+    try {
+      await onUndo();
+    } catch {
+      setHasUndoFailed(true);
+    } finally {
+      setIsUndoing(false);
+    }
   }
 
   return (
@@ -59,12 +77,39 @@ export function UncategorizedSection({
         </View>
       )}
       {!!categorizedCount && (
-        <Text style={{ color: theme.pageTextLight }}>
-          {t('Categorized {{count}} transactions', {
-            count: categorizedCount,
-            defaultValue_one: 'Categorized {{count}} transaction',
-            defaultValue_other: 'Categorized {{count}} transactions',
-          })}
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.xs,
+            color: theme.pageTextLight,
+          }}
+        >
+          <Text>
+            {t('Categorized {{count}} transactions', {
+              count: categorizedCount,
+              defaultValue_one: 'Categorized {{count}} transaction',
+              defaultValue_other: 'Categorized {{count}} transactions',
+            })}
+          </Text>
+          {onUndo && (
+            <>
+              <Text aria-hidden>·</Text>
+              <Button
+                variant="bare"
+                isDisabled={isUndoing}
+                style={{ padding: 0, color: theme.pageTextLink }}
+                onPress={() => void undo(onUndo)}
+              >
+                <Trans>Undo</Trans>
+              </Button>
+            </>
+          )}
+        </View>
+      )}
+      {hasUndoFailed && (
+        <Text role="alert" style={{ color: theme.errorText }}>
+          <Trans>Couldn't undo. Please try again.</Trans>
         </Text>
       )}
     </View>

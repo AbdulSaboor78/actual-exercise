@@ -13,8 +13,14 @@ import { WelcomeBackPanel } from './WelcomeBackPanel';
 export function WelcomeBack() {
   const { isNarrowWidth } = useResponsive();
   const dispatch = useDispatch();
-  const { isVisible, daysAway, dismiss, acceptedBatch, rememberAcceptedBatch } =
-    useWelcomeBack();
+  const {
+    isVisible,
+    daysAway,
+    dismiss,
+    acceptedBatch,
+    rememberAcceptedBatch,
+    undoAcceptedBatch,
+  } = useWelcomeBack();
 
   if (!isVisible || isNarrowWidth) {
     return null;
@@ -37,6 +43,7 @@ export function WelcomeBack() {
       onDismiss={dismiss}
       onReview={openReview}
       categorizedCount={acceptedBatch?.length}
+      onUndo={undoAcceptedBatch}
     />
   );
 }

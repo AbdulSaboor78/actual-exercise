@@ -19,6 +19,8 @@ type WelcomeBackPanelProps = {
   onReview: () => void;
   /** How many transactions the last "Accept all" categorized, if any. */
   categorizedCount?: number;
+  /** Reverts the last "Accept all"; rejects if that fails. */
+  onUndo: () => Promise<void>;
 };
 
 export function WelcomeBackPanel({
@@ -26,6 +28,7 @@ export function WelcomeBackPanel({
   onDismiss,
   onReview,
   categorizedCount,
+  onUndo,
 }: WelcomeBackPanelProps) {
   const headingId = useId();
   const count = daysAway;
@@ -73,6 +76,7 @@ export function WelcomeBackPanel({
       <UncategorizedSection
         onReview={onReview}
         categorizedCount={categorizedCount}
+        onUndo={onUndo}
       />
       <OverspentSection />
     </section>

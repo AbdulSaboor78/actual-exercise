@@ -42,3 +42,32 @@ export function buildAcceptAll(rows: readonly ReviewedTransaction[]) {
     applied,
   };
 }
+
+/** A transaction's category as it is now. */
+export type CurrentCategory = {
+  id: TransactionEntity['id'];
+  category: CategoryEntity['id'] | null;
+};
+
+/**
+ * Builds the batch update that undoes "Accept all": each applied transaction
+ * that still has the category we set gets its previous category back. A
+ * transaction whose category changed since (re-categorized or cleared by
+ * hand) or that no longer exists is left alone. Like "Accept all", it doesn't
+ * learn categories, so no rules are created or changed.
+ */
+export function buildUndoAcceptAll(
+  applied: readonly AppliedCategorization[],
+  current: readonly CurrentCategory[],
+) {
+  const currentCategories = new Map(
+    current.map(({ id, category }) => [id, category]),
+  );
+
+  return {
+    updated: applied
+      .filter(({ id, category }) => currentCategories.get(id) === category)
+      .map(({ id, previousCategory }) => ({ id, category: previousCategory })),
+    learnCategories: false,
+  };
+}

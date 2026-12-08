@@ -1,13 +1,19 @@
 import { StrictMode } from 'react';
 import type { ReactNode } from 'react';
 
+import { initServer } from '@actual-app/core/platform/client/connection';
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestAppStore, TestProviders } from '#mocks';
 import { setPrefs } from '#prefs/prefsSlice';
 
 import { useWelcomeBack } from './useWelcomeBack';
+
+vi.mock(
+  '@actual-app/core/platform/client/connection',
+  () => import('#mocks/connection'),
+);
 
 // `currentDay()` is fixed to 2017-01-01 in unit tests.
 const TODAY = '2017-01-01';
@@ -75,5 +81,96 @@ describe('useWelcomeBack', () => {
 
     act(() => result.current.dismiss());
     expect(result.current.acceptedBatch).toBeNull();
+  });
+
+  describe('undo Accept all', () => {
+    const batch = [
+      { id: 'groceries', category: 'food', previousCategory: null },
+      { id: 'hardware', category: 'home', previousCategory: null },
+    ];
+
+    function fakeServer({
+      current,
+      batchUpdate = () => Promise.resolve(),
+    }: {
+      /** The categories the transactions have now. */
+      current: { id: string; category: string | null }[];
+      /** Runs while the server applies the batch; throw to make it fail. */
+      batchUpdate?: () => Promise<void>;
+    }) {
+      const sentBatches: unknown[] = [];
+      initServer({
+        query: async () => ({ data: current, dependencies: ['transactions'] }),
+        'transactions-batch-update': async args => {
+          sentBatches.push(args);
+          await batchUpdate();
+          return { added: [], updated: [], deleted: [], errors: [] };
+        },
+      });
+      return { sentBatches };
+    }
+
+    function renderWithBatch() {
+      localStorage.setItem(LAST_SEEN_KEY, JSON.stringify('2016-12-25'));
+      const rendered = renderWelcomeBack();
+      act(() => rendered.result.current.rememberAcceptedBatch(batch));
+      return rendered;
+    }
+
+    it('reverts, in one batch, only the rows that still have the category we set, then forgets the batch', async () => {
+      const { sentBatches } = fakeServer({
+        current: [
+          { id: 'groceries', category: 'food' },
+          { id: 'hardware', category: 'tools' },
+        ],
+      });
+      const { result } = renderWithBatch();
+
+      await act(() => result.current.undoAcceptedBatch());
+
+      expect(sentBatches).toEqual([
+        {
+          updated: [{ id: 'groceries', category: null }],
+          learnCategories: false,
+        },
+      ]);
+      expect(result.current.acceptedBatch).toBeNull();
+    });
+
+    it('sends nothing when every row changed since, and forgets the batch', async () => {
+      const { sentBatches } = fakeServer({
+        current: [
+          { id: 'groceries', category: 'dining' },
+          { id: 'hardware', category: null },
+        ],
+      });
+      const { result } = renderWithBatch();
+
+      await act(() => result.current.undoAcceptedBatch());
+
+      expect(sentBatches).toEqual([]);
+      expect(result.current.acceptedBatch).toBeNull();
+    });
+
+    it('keeps the batch so Undo can be tried again when it fails', async () => {
+      fakeServer({
+        current: [
+          { id: 'groceries', category: 'food' },
+          { id: 'hardware', category: 'home' },
+        ],
+        batchUpdate: async () => {
+          throw new Error('database is locked');
+        },
+      });
+      const { result } = renderWithBatch();
+
+      await act(() =>
+        expect(result.current.undoAcceptedBatch()).rejects.toThrow(
+          'database is locked',
+        ),
+      );
+
+      expect(result.current.acceptedBatch).toEqual(batch);
+    });
   });
 });

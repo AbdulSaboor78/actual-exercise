@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { send } from '@actual-app/core/platform/client/connection';
 import { currentDay } from '@actual-app/core/shared/months';
+import { q } from '@actual-app/core/shared/query';
+import type { TransactionEntity } from '@actual-app/core/types/models';
 
 import { useLocalPref } from '#hooks/useLocalPref';
+import { aqlQuery } from '#queries/aqlQuery';
 
-import type { AppliedCategorization } from './acceptAll';
+import { buildUndoAcceptAll } from './acceptAll';
+import type { AppliedCategorization, CurrentCategory } from './acceptAll';
 import { decideWelcomeBack } from './decideWelcomeBack';
 
 type WelcomeBackState = {
@@ -14,6 +19,11 @@ type WelcomeBackState = {
   /** What the last "Accept all" categorized, until the panel is dismissed. */
   acceptedBatch: readonly AppliedCategorization[] | null;
   rememberAcceptedBatch: (batch: readonly AppliedCategorization[]) => void;
+  /**
+   * Reverts the remembered batch, then forgets it. Rejects, and keeps the
+   * batch so it can be tried again, if the update fails.
+   */
+  undoAcceptedBatch: () => Promise<void>;
 };
 
 /**
@@ -51,5 +61,39 @@ export function useWelcomeBack(): WelcomeBackState {
     },
     acceptedBatch,
     rememberAcceptedBatch: setAcceptedBatch,
+    undoAcceptedBatch: async () => {
+      if (!acceptedBatch) {
+        return;
+      }
+      await undoAcceptAll(acceptedBatch);
+      // Forget this batch only, in case another "Accept all" replaced it
+      // meanwhile.
+      setAcceptedBatch(batch => (batch === acceptedBatch ? null : batch));
+    },
   };
+}
+
+/**
+ * Reverts "Accept all" with one batch update of its own, not the app's undo,
+ * so it can't undo a later, unrelated change. It re-reads the categories
+ * first, so transactions re-categorized since are left alone.
+ */
+async function undoAcceptAll(applied: readonly AppliedCategorization[]) {
+  const { data: current }: { data: CurrentCategory[] } = await aqlQuery(
+    q('transactions')
+      .filter({ id: { $oneof: applied.map(({ id }) => id) } })
+      .select(['id', 'category'])
+      // Split lines and the transactions themselves, as they were applied
+      .options({ splits: 'all' }),
+  );
+
+  const update = buildUndoAcceptAll(applied, current);
+  if (update.updated.length > 0) {
+    await send('transactions-batch-update', {
+      ...update,
+      // The server clears a category given null, but `TransactionEntity`
+      // types `category` as optional rather than nullable.
+      updated: update.updated as Partial<TransactionEntity>[],
+    });
+  }
 }
