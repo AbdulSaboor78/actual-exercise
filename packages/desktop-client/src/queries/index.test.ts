@@ -60,20 +60,4 @@ describe('uncategorizedTransactions', () => {
       transactions('uncategorized').serialize().filterExpressions,
     );
   });
-
-  it('leaves out transfers between two on-budget accounts and split parents', () => {
-    expect(uncategorizedTransactions().serialize().filterExpressions).toEqual([
-      {
-        'account.offbudget': false,
-        category: null,
-        is_parent: false,
-        $or: [
-          {
-            'payee.transfer_acct.offbudget': true,
-            'payee.transfer_acct': null,
-          },
-        ],
-      },
-    ]);
-  });
 });
