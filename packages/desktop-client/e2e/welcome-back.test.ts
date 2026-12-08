@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
+import { BudgetPage } from './page-models/budget-page';
 import { ConfigurationPage } from './page-models/configuration-page';
 import { Navigation } from './page-models/navigation';
 
@@ -36,6 +37,12 @@ async function reopenBudget(page: Page) {
 
 function welcomeBackPanel(page: Page) {
   return page.getByRole('region', { name: 'Welcome back' });
+}
+
+function overspentSection(page: Page) {
+  return welcomeBackPanel(page).getByRole('region', {
+    name: 'Overspent this month',
+  });
 }
 
 test.describe('Welcome back panel', () => {
@@ -169,6 +176,86 @@ test.describe('Welcome back panel', () => {
       await page.screenshot({
         path: test.info().outputPath('03-count-after-categorizing.png'),
       });
+    });
+  });
+
+  test.describe('overspent section', () => {
+    test('lists the budget page overspending and opens this month', async () => {
+      await setLastSeen(page, SEVEN_DAYS_AGO);
+      await reopenBudget(page);
+
+      // Look at a later month, so opening "this month" is a real change
+      const budgetPage = new BudgetPage(page);
+      await budgetPage.goToNextMonth();
+      expect(await budgetPage.getSelectedMonth()).toBe('2017-02');
+
+      // Overspend Gift this month
+      const accountPage = await new Navigation(page).goToAccountPage(
+        'Bank of America',
+      );
+      await accountPage.createSingleTransaction({
+        payee: 'Kroger',
+        category: 'Gift',
+        debit: '1000.00',
+      });
+
+      const section = overspentSection(page);
+      const rows = section.getByRole('button');
+      const giftRow = rows.filter({ hasText: 'Gift' });
+      await expect(giftRow).toBeVisible();
+      const panelRows = await Promise.all(
+        (await rows.all()).map(async row => ({
+          name: await row.getByTestId('category-name').textContent(),
+          amount: await row.getByTestId('amount').textContent(),
+        })),
+      );
+      await page.screenshot({
+        path: test.info().outputPath('04-overspent.png'),
+      });
+
+      await giftRow.click();
+      await expect(page).toHaveURL(/\/budget$/);
+      await budgetPage.waitFor();
+      expect(await budgetPage.getSelectedMonth()).toBe('2017-01');
+
+      // Every row matches the category balance on the budget page
+      for (const { name, amount } of panelRows) {
+        const budgetRow = budgetPage.budgetTable.getByTestId('row').filter({
+          has: page.getByTestId('category-name').getByText(name ?? '', {
+            exact: true,
+          }),
+        });
+        await expect(budgetRow.getByTestId('balance')).toHaveText(amount ?? '');
+      }
+      await page.screenshot({
+        path: test.info().outputPath('04-budget-this-month.png'),
+      });
+    });
+  });
+});
+
+test.describe('Welcome back panel on a new budget', () => {
+  let page: Page;
+
+  test.beforeEach(async ({ browser }) => {
+    page = await browser.newPage();
+    await page.goto('/');
+    await new ConfigurationPage(page).startFresh();
+  });
+
+  test.afterEach(async () => {
+    await page?.close();
+  });
+
+  test('shows all caught up when nothing is overspent', async () => {
+    await setLastSeen(page, SEVEN_DAYS_AGO);
+    await reopenBudget(page);
+
+    const section = overspentSection(page);
+    await expect(section).toContainText('All caught up');
+    await expect(section.getByRole('button')).toHaveCount(0);
+    await page.screenshot({
+      path: test.info().outputPath('04-all-caught-up.png'),
     });
   });
 });

@@ -10,6 +10,7 @@ import { View } from '@actual-app/components/view';
 
 import { TITLEBAR_HEIGHT } from '#components/Titlebar';
 
+import { OverspentSection } from './OverspentSection';
 import { UncategorizedSection } from './UncategorizedSection';
 
 type WelcomeBackPanelProps = {
@@ -65,7 +66,7 @@ export function WelcomeBackPanel({
       </View>
 
       <UncategorizedSection />
-      {/* Slice 04: the "Overspent this month" section goes here. */}
+      <OverspentSection />
     </section>
   );
 }
