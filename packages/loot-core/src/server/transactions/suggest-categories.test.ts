@@ -271,6 +271,28 @@ describe('transactions-suggest-categories', () => {
     ]);
   });
 
+  it('falls back to payee history when a rule sets a deleted category', async () => {
+    const { account, food, bills, kroger } = await setUp();
+    await insertRule({
+      stage: null,
+      conditionsOp: 'and',
+      conditions: [{ op: 'contains', field: 'notes', value: 'electricity' }],
+      actions: [{ op: 'set', field: 'category', value: bills }],
+    });
+    // Deleting a category leaves the rules that set it unchanged
+    await db.deleteCategory({ id: bills });
+    await addTransaction({ account, payee: kroger, category: food });
+    const ruled = await addTransaction({
+      account,
+      payee: kroger,
+      notes: 'Electricity bill',
+    });
+
+    expect(await suggest([ruled])).toEqual([
+      { id: ruled, category: food, source: 'payee' },
+    ]);
+  });
+
   it('writes nothing, even for a rule that renames the payee to a new one', async () => {
     const { account, food, bills, kroger } = await setUp();
     await insertRule({

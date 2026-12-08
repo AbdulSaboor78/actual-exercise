@@ -13,7 +13,8 @@ export type CategorySuggestionResult = {
 /**
  * Suggests a category for each of the given transactions, in order:
  *
- * 1. the category a rule would set, running the rules without saving;
+ * 1. the category a rule would set, running the rules without saving,
+ *    unless that category has been deleted;
  * 2. otherwise the payee's most common category in its history;
  * 3. otherwise nothing.
  *
@@ -42,6 +43,16 @@ export async function suggestCategories({
     });
     if (category && category !== transaction.category) {
       ruleCategories.set(transaction.id, category);
+    }
+  }
+  // Deleting a category leaves the rules that set it unchanged, so a rule
+  // can still name a deleted category. That is no suggestion.
+  const liveCategories = await getLiveCategories([
+    ...new Set(ruleCategories.values()),
+  ]);
+  for (const [id, category] of ruleCategories) {
+    if (!liveCategories.has(category)) {
+      ruleCategories.delete(id);
     }
   }
 
@@ -114,6 +125,21 @@ async function getTransactions(
     `SELECT * FROM v_transactions WHERE id IN (${placeholders(ids)})`,
     ids,
   );
+}
+
+/** Those of the given categories that haven't been deleted. */
+async function getLiveCategories(
+  categories: Array<CategoryEntity['id']>,
+): Promise<Set<CategoryEntity['id']>> {
+  if (categories.length === 0) {
+    return new Set();
+  }
+  const rows = await db.all<{ id: string }>(
+    `SELECT id FROM categories
+     WHERE id IN (${placeholders(categories)}) AND tombstone = 0`,
+    categories,
+  );
+  return new Set(rows.map(row => row.id));
 }
 
 /** Each payee's past categories, newest first. */
