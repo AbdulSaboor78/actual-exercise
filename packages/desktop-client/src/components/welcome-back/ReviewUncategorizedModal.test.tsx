@@ -25,7 +25,10 @@ const group = generateCategoryGroup('Usual Expenses');
 const food = generateCategory('Food', group.id);
 const general = generateCategory('General', group.id);
 const bills = generateCategory('Bills', group.id);
-const categoryGroups = [{ ...group, categories: [food, general, bills] }];
+const clothing = { ...generateCategory('Clothing', group.id), hidden: true };
+const categoryGroups = [
+  { ...group, categories: [food, general, bills, clothing] },
+];
 
 type Row = {
   id: string;
@@ -79,7 +82,7 @@ function renderModal({
     query: async () => ({ data: rows(), dependencies: ['transactions'] }),
     'get-categories': async () => ({
       grouped: categoryGroups,
-      list: [food, general, bills],
+      list: [food, general, bills, clothing],
     }),
     'transactions-suggest-categories': async args => {
       suggestCalls.push(args);
@@ -245,6 +248,30 @@ describe('ReviewUncategorizedModal', () => {
       expect(suggestCalls).toEqual([
         { ids: [kroger.id, homeDepot.id, tesco.id] },
       ]);
+    });
+
+    it('shows a suggestion in a hidden category, and Accept all applies it', async () => {
+      const { sentBatches } = renderModal({
+        rows: () => [kroger],
+        suggest: ({ ids }) =>
+          Promise.resolve(
+            ids.map(id => ({ id, category: clothing.id, source: 'payee' })),
+          ),
+      });
+
+      await waitFor(() => expect(picker(/Kroger/)).toHaveValue('Clothing'));
+      expect(
+        within(rowNamed(/Kroger/)).getByText('from payee history'),
+      ).toBeVisible();
+      await userEvent.click(acceptAllButton());
+      await waitFor(() =>
+        expect(sentBatches).toEqual([
+          {
+            updated: [{ id: kroger.id, category: clothing.id }],
+            learnCategories: false,
+          },
+        ]),
+      );
     });
 
     it("applies the user's change instead of the suggestion, and the untouched suggestions", async () => {

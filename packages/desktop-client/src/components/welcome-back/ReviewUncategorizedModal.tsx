@@ -238,6 +238,9 @@ export function ReviewUncategorizedModal({
                             // starting the picker again, so one the user is
                             // typing in keeps its focus
                             updateOnValueChange
+                            // A suggestion can be a hidden category, and the
+                            // picker must show what Accept all applies
+                            showHiddenCategories
                             value={categoryFor(row.id)}
                             inputProps={{
                               // Names the picker after its row, so screen
