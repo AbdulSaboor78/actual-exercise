@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
@@ -32,7 +32,7 @@ import { uncategorizedTransactions } from '#queries';
 import { buildAcceptAll } from './acceptAll';
 
 /** A category suggested for a transaction, and where the suggestion came from. */
-export type CategorySuggestion = {
+type CategorySuggestion = {
   category: CategoryEntity['id'];
   source: 'rule' | 'payee';
 };
@@ -71,16 +71,17 @@ const headerCellStyle: CSSProperties = {
 
 /**
  * Lists every uncategorized transaction (the ones the uncategorized count
- * counts, split lines included) with a category picker each. "Accept all"
- * categorizes the rows that have a category in one batch, without learning
- * rules, and reports what it applied.
+ * counts, split lines included) with a category picker each. The pickers
+ * start with the categories the server suggests, once it has, and say where
+ * each came from. "Accept all" categorizes the rows that have a category in
+ * one batch, without learning rules, and reports what it applied.
  */
 export function ReviewUncategorizedModal({
-  suggestions,
   onAccepted,
 }: ReviewUncategorizedModalProps) {
   const { t } = useTranslation();
   const titleId = useId();
+  const hintIdPrefix = useId();
   const format = useFormat();
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
   const { data: rows, isLoading } = useQuery<UncategorizedRow>(
@@ -98,12 +99,33 @@ export function ReviewUncategorizedModal({
         .orderBy([{ date: 'desc' }, { sort_order: 'desc' }]),
     [],
   );
+  // Null until the server has answered (or failed to)
+  const [suggestions, setSuggestions] = useState<Record<
+    TransactionEntity['id'],
+    CategorySuggestion
+  > | null>(null);
   // Categories the user picked or cleared, overriding any suggestion
   const [picks, setPicks] = useState<
     Record<TransactionEntity['id'], CategoryEntity['id'] | null>
   >({});
   const [isSaving, setIsSaving] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
+
+  // Ask once, for the rows listed when the modal opens. The rows show
+  // straight away, and their pickers fill in when the suggestions arrive.
+  const hasAskedForSuggestions = useRef(false);
+  useEffect(() => {
+    if (!rows || hasAskedForSuggestions.current) {
+      return;
+    }
+    hasAskedForSuggestions.current = true;
+    void loadSuggestions(rows.map(row => row.id)).then(setSuggestions);
+  }, [rows]);
+
+  /** The suggestion a row's picker shows, unless the user picked or cleared. */
+  function suggestionFor(id: TransactionEntity['id']) {
+    return id in picks ? undefined : suggestions?.[id];
+  }
 
   function categoryFor(id: TransactionEntity['id']) {
     return id in picks ? picks[id] : (suggestions?.[id]?.category ?? null);
@@ -184,6 +206,8 @@ export function ReviewUncategorizedModal({
                     const date = formatDate(parseISO(row.date), dateFormat);
                     const payee = row.transferAccountName || row.payeeName;
                     const amount = format(row.amount, 'financial');
+                    const suggestion = suggestionFor(row.id);
+                    const hintId = `${hintIdPrefix}-${row.id}`;
                     return (
                       <tr key={row.id}>
                         <td style={{ ...cellStyle, whiteSpace: 'nowrap' }}>
@@ -210,6 +234,10 @@ export function ReviewUncategorizedModal({
                         </td>
                         <td style={cellStyle}>
                           <CategoryAutocomplete
+                            // Show the suggestion when it arrives, without
+                            // starting the picker again, so one the user is
+                            // typing in keeps its focus
+                            updateOnValueChange
                             value={categoryFor(row.id)}
                             inputProps={{
                               // Names the picker after its row, so screen
@@ -218,7 +246,14 @@ export function ReviewUncategorizedModal({
                                 'Category for {{payee}}, {{date}}, {{amount}}',
                                 { payee: payee || t('No payee'), date, amount },
                               ),
-                              placeholder: t('Select category...'),
+                              'aria-describedby': suggestion
+                                ? hintId
+                                : undefined,
+                              // An empty picker means no suggestion only once
+                              // the suggestions are in
+                              placeholder: suggestions
+                                ? t('Select category...')
+                                : t('Finding a category...'),
                             }}
                             onSelect={(category: string | null) =>
                               setPicks(current => ({
@@ -227,6 +262,21 @@ export function ReviewUncategorizedModal({
                               }))
                             }
                           />
+                          {suggestion && (
+                            <Text
+                              id={hintId}
+                              style={{
+                                ...styles.verySmallText,
+                                color: theme.pageTextSubdued,
+                              }}
+                            >
+                              {suggestion.source === 'rule' ? (
+                                <Trans>from rule</Trans>
+                              ) : (
+                                <Trans>from payee history</Trans>
+                              )}
+                            </Text>
+                          )}
                         </td>
                       </tr>
                     );
@@ -264,4 +314,29 @@ export function ReviewUncategorizedModal({
       )}
     </Modal>
   );
+}
+
+/**
+ * Asks the server, in one call, for a category for each transaction. Gives
+ * none when it fails: suggestions are a convenience, and without them the
+ * pickers start empty and the user picks by hand.
+ */
+async function loadSuggestions(
+  ids: Array<TransactionEntity['id']>,
+): Promise<Record<TransactionEntity['id'], CategorySuggestion>> {
+  const suggested: Record<TransactionEntity['id'], CategorySuggestion> = {};
+  if (ids.length === 0) {
+    return suggested;
+  }
+  try {
+    const results = await send('transactions-suggest-categories', { ids });
+    for (const { id, category, source } of results) {
+      if (category && source) {
+        suggested[id] = { category, source };
+      }
+    }
+  } catch {
+    return {};
+  }
+  return suggested;
 }

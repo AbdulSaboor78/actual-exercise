@@ -28,7 +28,6 @@ import { resetApp, setAppState } from '#app/appSlice';
 import type { SelectLinkedAccountsModalProps } from '#components/modals/SelectLinkedAccountsModal';
 import type { TransactionTableColumn } from '#components/transactions/table/columns';
 import type { AppliedCategorization } from '#components/welcome-back/acceptAll';
-import type { CategorySuggestion } from '#components/welcome-back/ReviewUncategorizedModal';
 import { createAppAsyncThunk } from '#redux';
 import { signOut } from '#users/usersSlice';
 
@@ -735,10 +734,6 @@ export type Modal =
   | {
       name: 'review-uncategorized';
       options: {
-        /** Categories to start the pickers with; pickers start empty without. */
-        suggestions?: Readonly<
-          Record<TransactionEntity['id'], CategorySuggestion>
-        >;
         onAccepted: (batch: readonly AppliedCategorization[]) => void;
       };
     }

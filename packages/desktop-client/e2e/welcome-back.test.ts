@@ -219,19 +219,22 @@ test.describe('Welcome back panel', () => {
       const splitLine = rows.filter({ hasText: 'Home Depot' });
       await expect(splitLine).toContainText('-25.00');
       await expect(splitLine).toContainText('Part of a split');
-      // Every picker starts empty
-      for (const row of await rows.all()) {
-        await expect(
-          row.getByRole('textbox', { name: 'Category' }),
-        ).toHaveValue('');
-      }
+      // Both payees have a history in the demo budget, so wait for the
+      // suggestions before changing them
+      await expect(rows.getByText('from payee history')).toHaveCount(2);
 
-      // Categorize one row, leave the split line empty
+      // Categorize one row by hand, and clear the split line's suggestion
       const picker = groceries.getByRole('textbox', { name: 'Category' });
       await picker.click();
+      await picker.clear();
       await picker.pressSequentially('Food');
       await page.keyboard.press('Enter');
       await expect(picker).toHaveValue('Food');
+      const splitPicker = splitLine.getByRole('textbox', { name: 'Category' });
+      await splitPicker.click();
+      await splitPicker.clear();
+      await page.keyboard.press('Tab');
+      await expect(splitPicker).toHaveValue('');
       await page.screenshot({
         path: test.info().outputPath('05-review.png'),
       });
@@ -259,6 +262,114 @@ test.describe('Welcome back panel', () => {
       await expect(pageRows.filter({ hasText: 'Kroger' })).toHaveCount(0);
 
       // No rule was created or changed
+      expect(await page.evaluate(() => window.$send('rules-get'))).toEqual(
+        rulesBefore,
+      );
+    });
+
+    test('fills in suggestions with their source, and Accept all applies them', async () => {
+      await setLastSeen(page, SEVEN_DAYS_AGO);
+      await reopenBudget(page);
+      const panel = welcomeBackPanel(page);
+      await expect(panel).toBeVisible();
+
+      const accountPage = await new Navigation(page).goToAccountPage(
+        'Bank of America',
+      );
+      // Kroger has categorized transactions in the demo budget. The other
+      // two payees are new: a rule will categorize one, and the other has
+      // nothing to go on. Odd amounts tell these apart from the demo's.
+      await accountPage.createSingleTransaction({
+        payee: 'Kroger',
+        debit: '10.37',
+      });
+      await accountPage.createSingleTransaction({
+        payee: 'City Power',
+        debit: '80.21',
+      });
+      await accountPage.createSingleTransaction({
+        payee: 'Corner Shop',
+        debit: '3.19',
+      });
+      await expect(panel).toContainText('3 transactions need a category');
+
+      // Added after the transactions, so the rule hasn't categorized them
+      const ruleResult = await page.evaluate(async () => {
+        const payees = await window.$send('payees-get');
+        const { list } = await window.$send('get-categories');
+        const payee = payees.find(payee => payee.name === 'City Power');
+        const power = list.find(category => category.name === 'Power');
+        if (!payee || !power) {
+          return { error: 'Missing the City Power payee or Power category' };
+        }
+        return window.$send('rule-add', {
+          stage: null,
+          conditionsOp: 'and',
+          conditions: [{ op: 'is', field: 'payee', value: payee.id }],
+          actions: [{ op: 'set', field: 'category', value: power.id }],
+        });
+      });
+      expect(ruleResult).not.toHaveProperty('error');
+      const rulesBefore = await page.evaluate(() => window.$send('rules-get'));
+
+      await panel.getByRole('button', { name: 'Review' }).click();
+      const dialog = page.getByRole('dialog', {
+        name: 'Review uncategorized transactions',
+      });
+      const rows = dialog.getByRole('row').filter({
+        has: page.getByRole('textbox', { name: 'Category' }),
+      });
+      await expect(rows).toHaveCount(3);
+      const bill = rows.filter({ hasText: 'City Power' });
+      const groceries = rows.filter({ hasText: 'Kroger' });
+      const shop = rows.filter({ hasText: 'Corner Shop' });
+
+      await expect(bill.getByRole('textbox', { name: 'Category' })).toHaveValue(
+        'Power',
+      );
+      await expect(bill).toContainText('from rule');
+      await expect(groceries).toContainText('from payee history');
+      const groceriesPicker = groceries.getByRole('textbox', {
+        name: 'Category',
+      });
+      await expect(groceriesPicker).not.toHaveValue('');
+      const groceriesCategory = await groceriesPicker.inputValue();
+      await expect(shop.getByRole('textbox', { name: 'Category' })).toHaveValue(
+        '',
+      );
+      await expect(shop).not.toContainText('from ');
+      await page.screenshot({
+        path: test.info().outputPath('06-suggestions.png'),
+      });
+
+      await dialog.getByRole('button', { name: 'Accept all' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(panel).toContainText('1 transaction needs a category');
+      await expect(panel).toContainText('Categorized 2 transactions');
+      await page.screenshot({
+        path: test.info().outputPath('06-categorized.png'),
+      });
+
+      const categories = await page.evaluate(async () => {
+        const { data }: { data: Array<Record<string, string | null>> } =
+          await window.$query(
+            window
+              .$q('transactions')
+              .filter({
+                $or: [{ amount: -1037 }, { amount: -8021 }, { amount: -319 }],
+              })
+              .select(['payee.name', 'category.name']),
+          );
+        return Object.fromEntries(
+          data.map(row => [row['payee.name'], row['category.name']]),
+        );
+      });
+      expect(categories).toEqual({
+        Kroger: groceriesCategory,
+        'City Power': 'Power',
+        'Corner Shop': null,
+      });
+      // Accepting a suggestion learns nothing
       expect(await page.evaluate(() => window.$send('rules-get'))).toEqual(
         rulesBefore,
       );
