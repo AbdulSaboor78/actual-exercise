@@ -1,6 +1,10 @@
 import { q } from '@actual-app/core/shared/query';
 
-import { transactionsSearch } from './index';
+import {
+  transactions,
+  transactionsSearch,
+  uncategorizedTransactions,
+} from './index';
 
 describe('transactionsSearch', () => {
   it.each(['XF 35mm', '12kr34'])(
@@ -45,6 +49,30 @@ describe('transactionsSearch', () => {
             { amount: { $transform: '$abs', $eq: amount } },
           ]),
         },
+      },
+    ]);
+  });
+});
+
+describe('uncategorizedTransactions', () => {
+  it('uses the same filter as the uncategorized transactions list', () => {
+    expect(uncategorizedTransactions().serialize().filterExpressions).toEqual(
+      transactions('uncategorized').serialize().filterExpressions,
+    );
+  });
+
+  it('leaves out transfers between two on-budget accounts and split parents', () => {
+    expect(uncategorizedTransactions().serialize().filterExpressions).toEqual([
+      {
+        'account.offbudget': false,
+        category: null,
+        is_parent: false,
+        $or: [
+          {
+            'payee.transfer_acct.offbudget': true,
+            'payee.transfer_acct': null,
+          },
+        ],
       },
     ]);
   });
