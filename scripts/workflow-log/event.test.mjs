@@ -132,11 +132,15 @@ test('transcriptMetrics returns peak context, turns and models', () => {
     'not json',
   ].join('\n');
 
-  assert.deepEqual(transcriptMetrics(jsonl), {
-    peak_context_tokens: 90_015,
-    turns: 3,
-    models: ['claude-sonnet-5-5', 'claude-opus-5-5'],
-  });
+  const { peak_context_tokens, turns, models } = transcriptMetrics(jsonl);
+  assert.deepEqual(
+    { peak_context_tokens, turns, models },
+    {
+      peak_context_tokens: 90_015,
+      turns: 3,
+      models: ['claude-sonnet-5-5', 'claude-opus-5-5'],
+    },
+  );
 });
 
 test('parseTestSummary reads vitest and playwright summaries', () => {
@@ -243,4 +247,47 @@ test('Bash descriptions are not logged', () => {
     }).data,
     { tool_name: 'Bash', command: 'ls' },
   );
+});
+
+test('transcriptMetrics totals tokens and keeps a per-message timeline', () => {
+  const msg = (id, ts, usage) =>
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: ts,
+      message: { id, model: 'claude-opus-5-5', usage },
+    });
+  const jsonl = [
+    // One API message split over two lines: the last line has the final output count.
+    msg('m1', '2026-12-08T15:00:00.000Z', {
+      input_tokens: 10,
+      output_tokens: 1,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 5000,
+    }),
+    msg('m1', '2026-12-08T15:00:02.000Z', {
+      input_tokens: 10,
+      output_tokens: 300,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 5000,
+    }),
+    msg('m2', '2026-12-08T15:01:00.000Z', {
+      input_tokens: 4,
+      output_tokens: 50,
+      cache_read_input_tokens: 5000,
+      cache_creation_input_tokens: 400,
+    }),
+  ].join('\n');
+
+  const m = transcriptMetrics(jsonl);
+  assert.deepEqual(m.totals, {
+    input: 14,
+    output: 350,
+    cache_read: 5000,
+    cache_creation: 5400,
+  });
+  assert.deepEqual(m.messages, [
+    ['2026-12-08T15:00:00.000Z', 10, 300, 0, 5000],
+    ['2026-12-08T15:01:00.000Z', 4, 50, 5000, 400],
+  ]);
+  assert.equal(m.turns, 2);
 });

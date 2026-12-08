@@ -62,11 +62,10 @@ export function parseTestSummary(command, stdout) {
 
 /** Peak context size, assistant turns and models used, from a session transcript (JSONL). */
 export function transcriptMetrics(jsonl) {
-  const seen = new Set();
-  const models = [];
-  let peak = 0;
-  let turns = 0;
-
+  // One API message can be split across several transcript lines; the last line
+  // carries its final usage, the first its start time.
+  const byId = new Map();
+  let anonymous = 0;
   for (const line of jsonl.split('\n')) {
     let entry;
     try {
@@ -76,22 +75,42 @@ export function transcriptMetrics(jsonl) {
     }
     const message = entry?.type === 'assistant' ? entry.message : undefined;
     if (!message?.usage) continue;
-    // One API message can be split across several transcript lines.
-    if (message.id && seen.has(message.id)) continue;
-    if (message.id) seen.add(message.id);
-
-    const u = message.usage;
-    const context =
-      (u.input_tokens ?? 0) +
-      (u.cache_read_input_tokens ?? 0) +
-      (u.cache_creation_input_tokens ?? 0);
-    peak = Math.max(peak, context);
-    turns++;
-    if (message.model && !models.includes(message.model)) {
-      models.push(message.model);
-    }
+    const id = message.id ?? `anon-${anonymous++}`;
+    const first = byId.get(id);
+    byId.set(id, {
+      ts: first?.ts ?? entry.timestamp ?? null,
+      model: message.model,
+      usage: message.usage,
+    });
   }
-  return { peak_context_tokens: peak, turns, models };
+
+  const totals = { input: 0, output: 0, cache_read: 0, cache_creation: 0 };
+  const messages = [];
+  const models = [];
+  let peak = 0;
+  for (const { ts, model, usage: u } of byId.values()) {
+    const row = [
+      u.input_tokens ?? 0,
+      u.output_tokens ?? 0,
+      u.cache_read_input_tokens ?? 0,
+      u.cache_creation_input_tokens ?? 0,
+    ];
+    totals.input += row[0];
+    totals.output += row[1];
+    totals.cache_read += row[2];
+    totals.cache_creation += row[3];
+    messages.push([ts, ...row]);
+    peak = Math.max(peak, row[0] + row[2] + row[3]);
+    if (model && !models.includes(model)) models.push(model);
+  }
+  return {
+    peak_context_tokens: peak,
+    turns: messages.length,
+    models,
+    totals,
+    // [timestamp, input, output, cache_read, cache_creation] per API message.
+    messages,
+  };
 }
 
 // Snapshot files can hold tokens, so they get the same redaction as prompts.
